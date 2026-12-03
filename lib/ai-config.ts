@@ -1,3 +1,5 @@
+export const DEFAULT_XAI_MODEL = "grok-4.20-non-reasoning"
+
 export function isAIConfigured(): boolean {
   return Boolean(process.env.XAI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim())
 }
@@ -8,7 +10,7 @@ export function getAIConfig() {
     return {
       apiKey: xaiKey,
       baseURL: "https://api.x.ai/v1" as const,
-      model: process.env.XAI_MODEL?.trim() || "grok-4.7",
+      model: process.env.XAI_MODEL?.trim() || DEFAULT_XAI_MODEL,
       provider: "xai" as const,
     }
   }

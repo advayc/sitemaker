@@ -2,10 +2,10 @@
   "framework": "nextjs",
   "functions": {
     "app/api/parse/route.ts": {
-      "maxDuration": 60
+      "maxDuration": 20
     },
     "app/api/openai/route.ts": {
-      "maxDuration": 60
+      "maxDuration": 20
     }
   }
 }

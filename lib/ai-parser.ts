@@ -1,40 +1,41 @@
 import "server-only"
 
 import OpenAI from "openai"
-import { zodTextFormat } from "openai/helpers/zod"
 import type { ProfileData } from "@/types/profile"
 import { getAIConfig } from "@/lib/ai-config"
-import { ProfileSchema, normalizeProfile } from "@/lib/profile-schema"
+import { normalizeProfile } from "@/lib/profile-schema"
 
 type ChatMessage = OpenAI.Chat.ChatCompletionMessageParam
-type ResponseInput = OpenAI.Responses.ResponseInput
 
-const SYSTEM_PROMPT = `You extract structured professional profile data from resumes, CVs, LinkedIn PDF exports, and similar documents.
+const MAX_RESUME_CHARS = 12_000
+const MAX_OUTPUT_TOKENS = 900
 
-Rules:
-- Use only facts present in the source. Do not invent jobs, schools, dates, or projects.
-- If a field is missing, use an empty string or an empty array.
-- Dates must use "Mon YYYY" (example: Jan 2024). Use "Present" for current roles.
-- Keep skills to at most 10 high-impact items, ordered by relevance.
-- Summary must be exactly two polished sentences.
-- URLs must be absolute https links, or an empty string.
-- Infer a well-known company or school website only when the name is unambiguous.`
+const SYSTEM_PROMPT = `Extract a professional profile as JSON. Facts from the source only. Empty string or [] if missing. Dates: "Mon YYYY" or "Present". Skills: max 8. Summary: two short sentences. URLs: https or "". Never invent jobs, schools, or links. One-sentence descriptions. Max 4 jobs, 2 schools, 3 projects.
+
+Keys: name, title, email, phone, location, summary, experience[{company,position,startDate,endDate,description,companyUrl}], education[{institution,degree,field,startDate,endDate,institutionUrl}], skills[], projects[{name,description,technologies[],url,githubUrl}], socialLinks[{platform,url,username}]`
 
 let cachedClient: OpenAI | null = null
 let cachedSignature = ""
 
 function getClient(): { client: OpenAI; model: string } {
   const config = getAIConfig()
-  const signature = `${config.provider}:${config.baseURL || "openai"}`
+  const signature = `${config.provider}:${config.baseURL || "openai"}:${config.model}`
   if (!cachedClient || cachedSignature !== signature) {
     cachedClient = new OpenAI({
       apiKey: config.apiKey,
       baseURL: config.baseURL,
-      timeout: 90_000,
+      timeout: 20_000,
+      maxRetries: 0,
     })
     cachedSignature = signature
   }
   return { client: cachedClient, model: config.model }
+}
+
+function clipResume(content: string): string {
+  const cleaned = content.replace(/\u0000/g, "").replace(/\n{3,}/g, "\n\n").trim()
+  if (cleaned.length <= MAX_RESUME_CHARS) return cleaned
+  return `${cleaned.slice(0, MAX_RESUME_CHARS)}\n[truncated]`
 }
 
 function extractJson(raw: string): unknown {
@@ -84,7 +85,8 @@ async function parseWithChat(messages: ChatMessage[]): Promise<ProfileData> {
   const completion = await client.chat.completions.create({
     model,
     messages,
-    temperature: 0.1,
+    temperature: 0,
+    max_tokens: MAX_OUTPUT_TOKENS,
     response_format: { type: "json_object" },
   })
 
@@ -95,45 +97,19 @@ async function parseWithChat(messages: ChatMessage[]): Promise<ProfileData> {
   return normalizeProfile(extractJson(content))
 }
 
-async function parseStructured(input: ResponseInput, fallbackMessages: ChatMessage[]): Promise<ProfileData> {
-  const { client, model } = getClient()
-
-  try {
-    const response = await client.responses.parse({
-      model,
-      input,
-      text: { format: zodTextFormat(ProfileSchema, "profile") },
-    })
-    if (response.output_parsed) {
-      return normalizeProfile(response.output_parsed)
-    }
-    if (response.output_text) {
-      return normalizeProfile(extractJson(response.output_text))
-    }
-  } catch (error) {
-    console.error("Structured parse failed, falling back to JSON chat:", error)
-  }
-
-  return parseWithChat(fallbackMessages)
-}
-
 export async function parseProfileFromText(content: string, fileType: string): Promise<ProfileData> {
-  if (!content.trim()) {
+  const clipped = clipResume(content)
+  if (!clipped) {
     throw new Error("No readable text was found in that file.")
   }
 
-  const userText = `Source type: ${fileType}.\n\nExtract the professional profile from this content. Do not invent details.\n\n${content}`
-  const input: ResponseInput = [
-    { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: userText },
-  ]
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: userText },
+    { role: "user", content: `Source: ${fileType}\n\n${clipped}` },
   ]
 
   try {
-    return await parseStructured(input, messages)
+    return await parseWithChat(messages)
   } catch (error) {
     throw toUserError(error)
   }
@@ -145,33 +121,22 @@ export async function parseProfileFromImage(base64Data: string, mimeType: string
   }
 
   const dataUrl = `data:${mimeType};base64,${base64Data}`
-  const instruction =
-    `The attached ${fileType} image is a resume or professional profile. Transcribe the visible text and extract a profile. Use empty strings for missing fields. Do not invent jobs or schools.`
-
-  const input: ResponseInput = [
-    { role: "system", content: SYSTEM_PROMPT },
-    {
-      role: "user",
-      content: [
-        { type: "input_text", text: instruction },
-        { type: "input_image", image_url: dataUrl, detail: "high" },
-      ],
-    },
-  ]
-
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },
     {
       role: "user",
       content: [
-        { type: "text", text: instruction },
-        { type: "image_url", image_url: { url: dataUrl } },
+        {
+          type: "text",
+          text: `The attached ${fileType} image is a resume. Transcribe visible text and extract a profile. Empty strings for missing fields. Do not invent jobs or schools.`,
+        },
+        { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
       ],
     },
   ]
 
   try {
-    return await parseStructured(input, messages)
+    return await parseWithChat(messages)
   } catch (error) {
     throw toUserError(error)
   }

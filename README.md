@@ -23,7 +23,7 @@ npx vercel env pull .env.local
 npx vercel env add XAI_API_KEY --environment production,preview,development --sensitive
 ```
 
-Optional: `XAI_MODEL` (defaults to `grok-4.7`).
+Optional: `XAI_MODEL` (defaults to `grok-4.20-non-reasoning`, a cheap non-reasoning model).
 
 4. Run locally:
 

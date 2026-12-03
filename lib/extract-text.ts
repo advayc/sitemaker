@@ -5,7 +5,8 @@ import type { ProfileData } from "@/types/profile"
 import { looksLikeProfile, normalizeProfile } from "@/lib/profile-schema"
 
 export const MAX_FILE_BYTES = 4 * 1024 * 1024
-const MAX_TEXT_CHARS = 80_000
+const MAX_TEXT_CHARS = 12_000
+const MAX_PDF_PAGES = 4
 
 export type FileKind = "pdf" | "docx" | "doc" | "text" | "json" | "xml" | "image" | "unknown"
 
@@ -49,17 +50,22 @@ export function detectKind(buffer: Buffer, filename: string, mimeType: string): 
 }
 
 function clipText(text: string): string {
-  const cleaned = text.replace(/\u0000/g, "").replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").trim()
+  const cleaned = text
+    .replace(/\u0000/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
   if (cleaned.length <= MAX_TEXT_CHARS) return cleaned
   return `${cleaned.slice(0, MAX_TEXT_CHARS)}\n[Content truncated]`
 }
 
 async function extractPdf(buffer: Buffer): Promise<string> {
-  const { extractText, getDocumentProxy } = await import("unpdf")
-  const pdf = await getDocumentProxy(new Uint8Array(buffer))
-  const result = await extractText(pdf, { mergePages: true })
-  const text = Array.isArray(result.text) ? result.text.join("\n") : result.text
-  return clipText(text || "")
+  const { extractText } = await import("unpdf")
+  const result = await extractText(new Uint8Array(buffer), { mergePages: false })
+  const pages = Array.isArray(result.text) ? result.text : [result.text]
+  return clipText(pages.slice(0, MAX_PDF_PAGES).join("\n"))
 }
 
 function imageMime(filename: string, mimeType: string): string {
