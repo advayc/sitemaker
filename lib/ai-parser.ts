@@ -8,9 +8,10 @@ import { normalizeProfile } from "@/lib/profile-schema"
 type ChatMessage = OpenAI.Chat.ChatCompletionMessageParam
 
 const MAX_RESUME_CHARS = 12_000
-const MAX_OUTPUT_TOKENS = 900
+const MAX_OUTPUT_TOKENS = 2_000
 
-const SYSTEM_PROMPT = `Extract a professional profile as JSON. Facts from the source only. Empty string or [] if missing. Dates: "Mon YYYY" or "Present". Skills: max 8. Summary: two short sentences. URLs: https or "". Never invent jobs, schools, or links. One-sentence descriptions. Max 4 jobs, 2 schools, 3 projects.
+const SYSTEM_PROMPT = `Extract a professional profile as compact JSON. Facts from the source only. Empty string or [] if missing. Dates: "Mon YYYY" or "Present". Skills: max 8. Summary: two short sentences. URLs: https or "". Never invent jobs, schools, or links.
+Each description is ONE short sentence (max 160 characters). Do not copy every bullet. Max 4 jobs, 2 schools, 3 projects.
 
 Keys: name, title, email, phone, location, summary, experience[{company,position,startDate,endDate,description,companyUrl}], education[{institution,degree,field,startDate,endDate,institutionUrl}], skills[], projects[{name,description,technologies[],url,githubUrl}], socialLinks[{platform,url,username}]`
 
@@ -38,24 +39,59 @@ function clipResume(content: string): string {
   return `${cleaned.slice(0, MAX_RESUME_CHARS)}\n[truncated]`
 }
 
+function closeTruncatedJson(text: string): string {
+  let inString = false
+  let escape = false
+  const stack: string[] = []
+
+  for (const ch of text) {
+    if (inString) {
+      if (escape) {
+        escape = false
+        continue
+      }
+      if (ch === "\\") {
+        escape = true
+        continue
+      }
+      if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      continue
+    }
+    if (ch === "{") stack.push("}")
+    else if (ch === "[") stack.push("]")
+    else if (ch === "}" || ch === "]") stack.pop()
+  }
+
+  let suffix = ""
+  if (escape) suffix += " "
+  if (inString) suffix += '"'
+  while (stack.length) suffix += stack.pop()
+  return text + suffix
+}
+
 function extractJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw)
-  } catch {
-    /* continue */
-  }
-
+  const candidates = [raw]
   const stripped = raw.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim()
-  try {
-    return JSON.parse(stripped)
-  } catch {
-    /* continue */
+  if (stripped !== raw) candidates.push(stripped)
+  const start = stripped.indexOf("{")
+  if (start > 0) candidates.push(stripped.slice(start))
+
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate)
+    } catch {
+      /* continue */
+    }
   }
 
-  const jsonMatch = stripped.match(/{[\s\S]*}/)
-  if (jsonMatch) {
+  for (const candidate of candidates) {
+    const closed = closeTruncatedJson(candidate.trim())
     try {
-      return JSON.parse(jsonMatch[0])
+      return JSON.parse(closed)
     } catch {
       /* continue */
     }
