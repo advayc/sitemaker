@@ -1,8 +1,6 @@
 import "server-only"
 
 import { Buffer } from "node:buffer"
-import { extractRawText } from "mammoth"
-import { PDFParse } from "pdf-parse"
 import type { ProfileData } from "@/types/profile"
 import { looksLikeProfile, normalizeProfile } from "@/lib/profile-schema"
 
@@ -57,16 +55,11 @@ function clipText(text: string): string {
 }
 
 async function extractPdf(buffer: Buffer): Promise<string> {
-  if (typeof PDFParse.setWorker === "function") {
-    PDFParse.setWorker()
-  }
-  const parser = new PDFParse({ data: new Uint8Array(buffer) })
-  try {
-    const result = await parser.getText()
-    return clipText(result.text || "")
-  } finally {
-    await parser.destroy()
-  }
+  const { extractText, getDocumentProxy } = await import("unpdf")
+  const pdf = await getDocumentProxy(new Uint8Array(buffer))
+  const result = await extractText(pdf, { mergePages: true })
+  const text = Array.isArray(result.text) ? result.text.join("\n") : result.text
+  return clipText(text || "")
 }
 
 function imageMime(filename: string, mimeType: string): string {
@@ -103,7 +96,7 @@ export async function extractResume(buffer: Buffer, filename: string, mimeType: 
 
   if (kind === "pdf") {
     const text = await extractPdf(buffer)
-    if (!text || text.length < 40) {
+    if (!text || text.replace(/\s+/g, "").length < 20) {
       throw new Error(
         "This PDF has almost no selectable text. Export it as a text-based PDF (LinkedIn: Resources → Save to PDF) and try again.",
       )
@@ -112,6 +105,7 @@ export async function extractResume(buffer: Buffer, filename: string, mimeType: 
   }
 
   if (kind === "docx") {
+    const { extractRawText } = await import("mammoth")
     const { value } = await extractRawText({ buffer })
     const text = clipText(value || "")
     if (!text) {

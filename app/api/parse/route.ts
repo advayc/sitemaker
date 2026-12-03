@@ -1,7 +1,6 @@
 import { Buffer } from "node:buffer"
 import { NextResponse } from "next/server"
-import { parseProfileFromImage, parseProfileFromText, isAIConfigured } from "@/lib/ai-parser"
-import { MAX_FILE_BYTES, extractResume } from "@/lib/extract-text"
+import { isAIConfigured } from "@/lib/ai-config"
 import { clientIp, rateLimit } from "@/lib/rate-limit"
 import type { ProfileData } from "@/types/profile"
 
@@ -38,6 +37,8 @@ export async function POST(request: Request) {
       }
 
       try {
+        const { extractResume, MAX_FILE_BYTES } = await import("@/lib/extract-text")
+        const { parseProfileFromImage, parseProfileFromText } = await import("@/lib/ai-parser")
         send({ status: "uploading", progress: 12, message: "Receiving your file..." })
 
         const contentType = request.headers.get("content-type") || ""

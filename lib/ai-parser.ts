@@ -3,6 +3,7 @@ import "server-only"
 import OpenAI from "openai"
 import { zodTextFormat } from "openai/helpers/zod"
 import type { ProfileData } from "@/types/profile"
+import { getAIConfig } from "@/lib/ai-config"
 import { ProfileSchema, normalizeProfile } from "@/lib/profile-schema"
 
 type ChatMessage = OpenAI.Chat.ChatCompletionMessageParam
@@ -21,34 +22,6 @@ Rules:
 
 let cachedClient: OpenAI | null = null
 let cachedSignature = ""
-
-function getAIConfig() {
-  const xaiKey = process.env.XAI_API_KEY?.trim()
-  if (xaiKey) {
-    return {
-      apiKey: xaiKey,
-      baseURL: "https://api.x.ai/v1",
-      model: process.env.XAI_MODEL?.trim() || "grok-4.7",
-      provider: "xai" as const,
-    }
-  }
-
-  const openaiKey = process.env.OPENAI_API_KEY?.trim()
-  if (openaiKey) {
-    return {
-      apiKey: openaiKey,
-      baseURL: undefined,
-      model: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
-      provider: "openai" as const,
-    }
-  }
-
-  throw new Error("No AI API key is configured. Set XAI_API_KEY in Vercel environment variables.")
-}
-
-export function isAIConfigured(): boolean {
-  return Boolean(process.env.XAI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim())
-}
 
 function getClient(): { client: OpenAI; model: string } {
   const config = getAIConfig()

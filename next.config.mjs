@@ -14,7 +14,7 @@ const nextConfig = {
   compress: true,
   poweredByHeader: false,
   generateEtags: true,
-  serverExternalPackages: ["pdf-parse", "mammoth", "openai"],
+  serverExternalPackages: ["unpdf", "mammoth", "openai"],
   async headers() {
     return [
       {
