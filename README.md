@@ -1,8 +1,38 @@
-> upload resume and get personal site
+# SiteMaker
 
-![alt text](public/banner.png)
+Upload a resume and generate a personal website you can preview, edit, and download.
 
-# demo video
+## Setup
 
-https://github.com/user-attachments/assets/af95a63a-5387-48e7-baa1-0ee92a92bca5
+1. Install dependencies:
 
+```bash
+yarn install
+```
+
+2. Link the Vercel project and pull environment variables:
+
+```bash
+npx vercel link --yes --project sitemaker
+npx vercel env pull .env.local
+```
+
+3. Set `XAI_API_KEY` in Vercel (Production, Preview, and Development). Create a key at [console.x.ai](https://console.x.ai/team/default/api-keys).
+
+```bash
+npx vercel env add XAI_API_KEY --environment production,preview,development --sensitive
+```
+
+Optional: `XAI_MODEL` (defaults to `grok-4.7`).
+
+4. Run locally:
+
+```bash
+yarn dev
+```
+
+Open [http://localhost:3000](http://localhost:3000), upload a PDF/DOCX/image resume, then preview the generated site.
+
+## Parsing
+
+Resumes are read on the server (PDF, DOCX, TXT, JSON, XML, PNG/JPEG/WebP) and converted into a profile with the Grok API. The API key stays server-side. Files are not stored.

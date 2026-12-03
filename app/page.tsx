@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback, memo, lazy, Suspense } from "react"
+import { useState, useCallback, useEffect, memo, lazy, Suspense } from "react"
 import { UploadArea } from "@/components/upload-area"
 import { defaultSiteSettings } from "@/types/site-settings"
 import { parseFile } from "@/lib/file-parser"
@@ -21,18 +21,20 @@ const UploadView = memo(({
   onFileUpload, 
   isUploading, 
   uploadProgress, 
+  statusMessage,
   error 
 }: {
   onFileUpload: (file: File) => Promise<void>
   isUploading: boolean
   uploadProgress: number
+  statusMessage: string
   error: string | null
 }) => (
   <div className="container mx-auto px-4 py-12">
     <div className="text-center mb-12">
       <h1 className="text-4xl font-bold text-gray-900 mb-4">Create Your Personal Website</h1>
       <p className="text-xl text-gray-600 max-w-2xl mx-auto">
-        Upload your resume or CV to instantly generate a modern, website that showcases your experience, skills, projects and more!
+        Upload your resume or CV to instantly generate a modern website that showcases your experience, skills, projects and more!
       </p>
     </div>
 
@@ -46,6 +48,7 @@ const UploadView = memo(({
       onFileUpload={onFileUpload}
       isUploading={isUploading}
       uploadProgress={uploadProgress}
+      statusMessage={statusMessage}
     />
   </div>
 ))
@@ -59,50 +62,49 @@ export default function Home() {
   const [profileData, setProfileData] = useState<ProfileData | null>(null)
   const [siteSettings, setSiteSettings] = useState(defaultSiteSettings)
   const [error, setError] = useState<string | null>(null)
+  const [statusMessage, setStatusMessage] = useState("Processing your file...")
 
-  const simulateProgress = useCallback(() => {
-    setUploadProgress(0)
-    const progressInterval = setInterval(() => {
-      setUploadProgress((prev) => {
-        if (prev >= 90) {
-          clearInterval(progressInterval)
-          return 90
+  useEffect(() => {
+    fetch("/api/parse")
+      .then((response) => response.json())
+      .then((data) => {
+        if (data?.configured === false) {
+          setError("AI is not configured. Set XAI_API_KEY in Vercel, then run `vercel env pull .env.local`.")
         }
-        return prev + Math.random() * 15
       })
-    }, 300)
-    return progressInterval
+      .catch(() => {
+        /* health check is best-effort */
+      })
   }, [])
 
   const handleFileUpload = useCallback(async (file: File) => {
     setIsUploading(true)
     setError(null)
-
-    const progressInterval = simulateProgress()
+    setUploadProgress(8)
+    setStatusMessage("Uploading your resume...")
 
     try {
-      const data = await parseFile(file)
+      const data = await parseFile(file, ({ progress, message }) => {
+        setUploadProgress(Math.min(99, Math.max(8, progress)))
+        setStatusMessage(message)
+      })
       setProfileData(data)
-      setSiteSettings({ 
-        ...defaultSiteSettings, 
-        fontFamily: defaultSiteSettings.fontFamily // Use default monospace font
+      setSiteSettings({
+        ...defaultSiteSettings,
+        fontFamily: defaultSiteSettings.fontFamily,
       })
       setUploadProgress(100)
-
-      setTimeout(() => {
-        setCurrentStep("preview")
-        setIsUploading(false)
-        setUploadProgress(0)
-        clearInterval(progressInterval)
-      }, 500)
+      setStatusMessage("Opening your site...")
+      setCurrentStep("preview")
     } catch (error) {
       console.error("Error parsing file:", error)
       setError(error instanceof Error ? error.message : "Failed to parse file")
+    } finally {
       setIsUploading(false)
       setUploadProgress(0)
-      clearInterval(progressInterval)
+      setStatusMessage("Processing your file...")
     }
-  }, [simulateProgress])
+  }, [])
 
   const handleEdit = useCallback(() => {
     setCurrentStep("upload")
@@ -117,6 +119,7 @@ export default function Home() {
           onFileUpload={handleFileUpload}
           isUploading={isUploading}
           uploadProgress={uploadProgress}
+          statusMessage={statusMessage}
           error={error}
         />
       ) : (

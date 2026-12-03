@@ -1,5 +1,6 @@
 import type { ProfileData } from "@/types/profile"
 import type { SiteSettings } from "@/types/site-settings"
+import { escapeHtml, sanitizeHttpUrl } from "@/lib/escape-html"
 
 export const generateWebsiteHTML = (data: ProfileData, settings?: Partial<SiteSettings>): string => {
     const applied = {
@@ -25,72 +26,75 @@ export const generateWebsiteHTML = (data: ProfileData, settings?: Partial<SiteSe
     const heading = isDark ? '#f1f5f9' : '#000000'
     const tagBg = isDark ? '#1f2937' : '#f3f4f6'
     const tagBorder = isDark ? '#30363d' : '#e5e7eb'
+    const name = escapeHtml(data.name)
+    const title = escapeHtml(data.title)
+    const summary = escapeHtml(data.summary)
+    const location = escapeHtml(data.location)
+    const aboutTitle = escapeHtml(applied.sectionTitles.about)
+    const experienceTitle = escapeHtml(applied.sectionTitles.experience)
+    const educationTitle = escapeHtml(applied.sectionTitles.education)
+    const projectsTitle = escapeHtml(applied.sectionTitles.projects)
+    const skillsTitle = escapeHtml(applied.sectionTitles.skills)
+    const jsonLd = JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "Person",
+        name: data.name,
+        jobTitle: data.title || "Professional",
+        description: data.summary || `Professional portfolio of ${data.name}`,
+        ...(data.email ? { email: data.email } : {}),
+        ...(data.phone ? { telephone: data.phone } : {}),
+        ...(data.location ? { address: { "@type": "PostalAddress", addressLocality: data.location } } : {}),
+        ...(data.skills?.length ? { skills: data.skills } : {}),
+        alumniOf: (data.education || []).map((edu) => ({
+            "@type": "Organization",
+            name: edu.institution || "",
+            description: `${edu.degree || ""} in ${edu.field || ""}`.trim(),
+        })),
+        worksFor: (data.experience || []).slice(0, 1).map((exp) => ({
+            "@type": "Organization",
+            name: exp.company || "",
+            description: exp.position || "",
+        })),
+    }).replace(/</g, "\\u003c")
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${data.name} - Personal Website</title>
-    <meta name="description" content="${data.summary || `Professional portfolio of ${data.name}. ${data.title || 'Software Developer'} with expertise in modern technologies.`}">
-    <meta name="keywords" content="${[data.name, data.title, ...(data.skills || [])].filter(Boolean).join(', ')}">
-    <meta name="author" content="${data.name}">
+    <title>${name} - Personal Website</title>
+    <meta name="description" content="${summary || `Professional portfolio of ${name}. ${title || 'Software Developer'} with expertise in modern technologies.`}">
+    <meta name="keywords" content="${escapeHtml([data.name, data.title, ...(data.skills || [])].filter(Boolean).join(', '))}">
+    <meta name="author" content="${name}">
     <meta name="robots" content="index, follow">
     <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
     <meta name="format-detection" content="telephone=no, email=no, address=no">
     
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="profile">
-    <meta property="og:title" content="${data.name} - ${data.title || 'Professional Portfolio'}">
-    <meta property="og:description" content="${data.summary || `Professional portfolio of ${data.name}. ${data.title} with expertise in modern technologies.`}">
-    <meta property="og:site_name" content="${data.name} Portfolio">
-    <meta property="profile:first_name" content="${data.name.split(' ')[0] || data.name}">
-    <meta property="profile:last_name" content="${data.name.split(' ').slice(1).join(' ') || ''}">
+    <meta property="og:title" content="${name} - ${title || 'Professional Portfolio'}">
+    <meta property="og:description" content="${summary || `Professional portfolio of ${name}. ${title} with expertise in modern technologies.`}">
+    <meta property="og:site_name" content="${name} Portfolio">
+    <meta property="profile:first_name" content="${escapeHtml(data.name.split(' ')[0] || data.name)}">
+    <meta property="profile:last_name" content="${escapeHtml(data.name.split(' ').slice(1).join(' ') || '')}">
     
     <!-- Twitter -->
     <meta name="twitter:card" content="summary">
-    <meta name="twitter:title" content="${data.name} - ${data.title || 'Professional Portfolio'}">
-    <meta name="twitter:description" content="${data.summary || `Professional portfolio of ${data.name}. ${data.title} with expertise in modern technologies.`}">
+    <meta name="twitter:title" content="${name} - ${title || 'Professional Portfolio'}">
+    <meta name="twitter:description" content="${summary || `Professional portfolio of ${name}. ${title} with expertise in modern technologies.`}">
     
     <!-- Additional SEO -->
-    <meta name="application-name" content="${data.name} Portfolio">
-    <meta name="apple-mobile-web-app-title" content="${data.name}">
+    <meta name="application-name" content="${name} Portfolio">
+    <meta name="apple-mobile-web-app-title" content="${name}">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="${applied.primaryColor}">
     <meta name="msapplication-TileColor" content="${applied.primaryColor}">
     
-    <title>${data.name} - ${data.title || 'Professional Portfolio'}</title>
+    <title>${name} - ${title || 'Professional Portfolio'}</title>
     
     <!-- JSON-LD Structured Data -->
-    <script type="application/ld+json">
-    {
-        "@context": "https://schema.org",
-        "@type": "Person",
-        "name": "${data.name}",
-        "jobTitle": "${data.title || 'Professional'}",
-        "description": "${data.summary || `Professional portfolio of ${data.name}`}",
-        ${data.email ? `"email": "${data.email}",` : ''}
-        ${data.phone ? `"telephone": "${data.phone}",` : ''}
-        ${data.location ? `"address": {"@type": "PostalAddress", "addressLocality": "${data.location}"},` : ''}
-        "url": window.location.href,
-        ${data.skills && data.skills.length > 0 ? `"skills": ${JSON.stringify(data.skills)},` : ''}
-        "alumniOf": [
-            ${(data.education || []).map(edu => `{
-                "@type": "Organization",
-                "name": "${edu.institution || ''}",
-                "description": "${edu.degree || ''} in ${edu.field || ''}"
-            }`).join(',')}
-        ],
-        "worksFor": [
-            ${(data.experience || []).slice(0, 1).map(exp => `{
-                "@type": "Organization", 
-                "name": "${exp.company || ''}",
-                "description": "${exp.position || ''}"
-            }`).join(',')}
-        ]
-    }
-    </script>
+    <script type="application/ld+json">${jsonLd}</script>
     
     <style>
         * {
@@ -420,53 +424,50 @@ export const generateWebsiteHTML = (data: ProfileData, settings?: Partial<SiteSe
             <!-- Top Navigation -->
             <div class="top-nav">
                 <div class="nav-links">
-                    ${data.email ? `<a href="mailto:${data.email}" class="nav-link">EMAIL</a>` : ''}
-                    ${data.socialLinks.map(social => {
-                        let url = social.url;
-                        // Fix URL if it doesn't start with http/https
-                        if (url && !url.startsWith('http://') && !url.startsWith('https://')) {
-                            url = 'https://' + url;
-                        }
-                        return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="nav-link">${social.platform.toUpperCase()}</a>`;
+                    ${data.email ? `<a href="mailto:${escapeHtml(data.email)}" class="nav-link">EMAIL</a>` : ''}
+                    ${(data.socialLinks || []).map(social => {
+                        const url = sanitizeHttpUrl(social.url);
+                        if (!url) return '';
+                        return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="nav-link">${escapeHtml(social.platform).toUpperCase()}</a>`;
                     }).join('')}
                 </div>
             </div>
 
             <!-- Profile Header -->
             <div class="profile-header">
-                <h1 class="profile-name">${data.name}</h1>
-                ${data.location ? `<p class="profile-location">📍 ${data.location}</p>` : ''}
+                <h1 class="profile-name">${name}</h1>
+                ${location ? `<p class="profile-location">📍 ${location}</p>` : ''}
             </div>
 
             <!-- About Section -->
             <section class="section">
-                <h2 class="section-title">${applied.sectionTitles.about}</h2>
+                <h2 class="section-title">${aboutTitle}</h2>
                 <div class="section-content">
-                    <p>${data.summary || 'Professional with experience in technology and innovation. Passionate about creating impactful solutions and driving results.'}</p>
+                    <p>${summary || 'Professional with experience in technology and innovation. Passionate about creating impactful solutions and driving results.'}</p>
                 </div>
             </section>
 
             <!-- Work Experience Section -->
-            ${data.experience.length > 0 ? `
+            ${(data.experience || []).length > 0 ? `
             <section class="section">
-                <h2 class="section-title">${applied.sectionTitles.experience}</h2>
+                <h2 class="section-title">${experienceTitle}</h2>
                 <div class="section-content">
                     ${data.experience.map(exp => `
                     <div class="experience-item">
                         <div class="experience-header">
                             <div style="flex: 1;">
-                                <h3 class="experience-title">${exp.position}</h3>
+                                <h3 class="experience-title">${escapeHtml(exp.position)}</h3>
                                 <div class="experience-company">
-                                    <span>${exp.company}</span>
+                                    <span>${escapeHtml(exp.company)}</span>
                                     <span>•</span>
                                     <span>Full-Time</span>
                                 </div>
                             </div>
                             <div class="experience-period">
-                                ${exp.startDate} - ${exp.endDate}
+                                ${escapeHtml(exp.startDate)} - ${escapeHtml(exp.endDate)}
                             </div>
                         </div>
-                        ${exp.description ? `<p class="experience-description">${exp.description}</p>` : ''}
+                        ${exp.description ? `<p class="experience-description">${escapeHtml(exp.description)}</p>` : ''}
                     </div>
                     `).join('')}
                 </div>
@@ -474,17 +475,17 @@ export const generateWebsiteHTML = (data: ProfileData, settings?: Partial<SiteSe
             ` : ''}
 
             <!-- Education Section -->
-            ${data.education.length > 0 ? `
+            ${(data.education || []).length > 0 ? `
             <section class="section">
-                <h2 class="section-title">${applied.sectionTitles.education}</h2>
+                <h2 class="section-title">${educationTitle}</h2>
                 <div class="section-content">
                     ${data.education.map(edu => `
                     <div class="education-item">
                         <div class="education-content">
-                            <h3>${edu.institution}</h3>
-                            <p>${edu.degree}${edu.field ? ` in ${edu.field}` : ''}</p>
+                            <h3>${escapeHtml(edu.institution)}</h3>
+                            <p>${escapeHtml(edu.degree)}${edu.field ? ` in ${escapeHtml(edu.field)}` : ''}</p>
                         </div>
-                        <span class="education-period">${edu.startDate}${edu.endDate ? ` - ${edu.endDate}` : ''}</span>
+                        <span class="education-period">${escapeHtml(edu.startDate)}${edu.endDate ? ` - ${escapeHtml(edu.endDate)}` : ''}</span>
                     </div>
                     `).join('')}
                 </div>
@@ -492,35 +493,38 @@ export const generateWebsiteHTML = (data: ProfileData, settings?: Partial<SiteSe
             ` : ''}
 
             <!-- Projects Section -->
-            ${data.projects.length > 0 ? `
+            ${(data.projects || []).length > 0 ? `
             <section class="section">
-                <h2 class="section-title">${applied.sectionTitles.projects}</h2>
+                <h2 class="section-title">${projectsTitle}</h2>
                 <div class="section-content">
-                    ${data.projects.map(project => `
+                    ${data.projects.map(project => {
+                        const projectUrl = sanitizeHttpUrl(project.url)
+                        const githubUrl = sanitizeHttpUrl(project.githubUrl)
+                        return `
                     <div class="project-item">
-                        <h3 class="project-title">${project.name}</h3>
-                        <p class="project-description">${project.description}</p>
-                        ${project.technologies.length > 0 ? `
+                        <h3 class="project-title">${escapeHtml(project.name)}</h3>
+                        <p class="project-description">${escapeHtml(project.description)}</p>
+                        ${(project.technologies || []).length > 0 ? `
                         <div class="project-technologies">
-                            ${project.technologies.map(tech => `<span class="project-tech-tag">${tech}</span>`).join('')}
+                            ${project.technologies.map(tech => `<span class="project-tech-tag">${escapeHtml(tech)}</span>`).join('')}
                         </div>
                         ` : ''}
                         <div class="project-links">
-                            ${project.githubUrl ? `<a href="${project.githubUrl}" target="_blank" class="project-link">GitHub</a>` : ''}
-                            ${project.url ? `<a href="${project.url}" target="_blank" class="project-link">Website</a>` : ''}
+                            ${githubUrl ? `<a href="${escapeHtml(githubUrl)}" target="_blank" rel="noopener noreferrer" class="project-link">GitHub</a>` : ''}
+                            ${projectUrl ? `<a href="${escapeHtml(projectUrl)}" target="_blank" rel="noopener noreferrer" class="project-link">Website</a>` : ''}
                         </div>
                     </div>
-                    `).join('')}
+                    `}).join('')}
                 </div>
             </section>
             ` : ''}
 
             <!-- Skills Section -->
-            ${data.skills.length > 0 ? `
+            ${(data.skills || []).length > 0 ? `
             <section class="section">
-                <h2 class="section-title">${applied.sectionTitles.skills}</h2>
+                <h2 class="section-title">${skillsTitle}</h2>
                 <div class="skills-container">
-                    ${data.skills.slice(0, 10).map(skill => `<span class="skill-tag">${skill}</span>`).join('')}
+                    ${data.skills.slice(0, 10).map(skill => `<span class="skill-tag">${escapeHtml(skill)}</span>`).join('')}
                 </div>
             </section>
             ` : ''}
@@ -535,7 +539,7 @@ export const generateWebsiteHTML = (data: ProfileData, settings?: Partial<SiteSe
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = '${data.name.replace(/[^a-zA-Z0-9]/g, '_')}_portfolio.html';
+            a.download = '${String(data.name || "portfolio").replace(/[^a-zA-Z0-9]/g, '_')}_portfolio.html';
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);

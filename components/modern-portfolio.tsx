@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import type { ProfileData, Experience } from "@/types/profile"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -43,6 +43,8 @@ export function ModernPortfolio({ profileData: initialData, onEdit, initialSiteS
   const [addingEducation, setAddingEducation] = useState(false)
   const [addingProject, setAddingProject] = useState(false)
   const [addingSocial, setAddingSocial] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   
   const safeArray = <T,>(val: T[] | undefined | null): T[] => (Array.isArray(val) ? val : [])
   const safeString = (val: any): string => {
@@ -231,6 +233,20 @@ export function ModernPortfolio({ profileData: initialData, onEdit, initialSiteS
     }))
   }
 
+  useEffect(() => {
+    if (!previewing) {
+      setPreviewUrl(null)
+      return
+    }
+    const html = generateWebsiteHTML(profileData, siteSettings)
+    const blob = new Blob([html], { type: "text/html" })
+    const url = URL.createObjectURL(blob)
+    setPreviewUrl(url)
+    return () => {
+      URL.revokeObjectURL(url)
+    }
+  }, [previewing, profileData, siteSettings])
+
   // Download HTML functionality
   const handleDownloadHTML = () => {
     try {
@@ -271,6 +287,9 @@ export function ModernPortfolio({ profileData: initialData, onEdit, initialSiteS
               <Button variant="minimal" size="sm" onClick={redo} disabled={historyIndex===history.length-1}>Redo</Button>
             </div>
             <SiteSettingsPanel value={siteSettings} onChange={setSiteSettings} />
+            <Button variant="minimal" size="sm" onClick={() => setPreviewing((value) => !value)}>
+              {previewing ? "Edit site" : "Preview site"}
+            </Button>
             <Button variant="minimal" size="sm" onClick={onEdit}>
               Back to Upload
             </Button>
@@ -281,7 +300,14 @@ export function ModernPortfolio({ profileData: initialData, onEdit, initialSiteS
         </div>
       </header>
 
-      {/* Main Content */}
+      {previewing ? (
+        <iframe
+          title="Website preview"
+          src={previewUrl || undefined}
+          sandbox="allow-same-origin"
+          className="w-full min-h-screen border-0 bg-white"
+        />
+      ) : (
       <main className="max-w-[700px] mx-auto px-6 py-8 leading-relaxed text-[15px]">
         
         {/* Top Navigation */}
@@ -803,6 +829,7 @@ export function ModernPortfolio({ profileData: initialData, onEdit, initialSiteS
         </section>
 
       </main>
+      )}
       </div>
     </div>
   )

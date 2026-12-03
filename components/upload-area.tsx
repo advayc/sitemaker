@@ -12,9 +12,10 @@ interface UploadAreaProps {
   onFileUpload: (file: File) => void
   isUploading: boolean
   uploadProgress: number
+  statusMessage?: string
 }
 
-export function UploadArea({ onFileUpload, isUploading, uploadProgress }: UploadAreaProps) {
+export function UploadArea({ onFileUpload, isUploading, uploadProgress, statusMessage }: UploadAreaProps) {
   const [dragActive, setDragActive] = useState(false)
 
   const onDrop = useCallback(
@@ -38,9 +39,7 @@ export function UploadArea({ onFileUpload, isUploading, uploadProgress }: Upload
       "text/plain": [".txt"],
       "image/jpeg": [".jpg", ".jpeg"],
       "image/png": [".png"],
-      "image/gif": [".gif"],
       "image/webp": [".webp"],
-      "image/bmp": [".bmp"],
     },
     multiple: false,
     onDragEnter: () => setDragActive(true),
@@ -66,9 +65,9 @@ export function UploadArea({ onFileUpload, isUploading, uploadProgress }: Upload
           <div className="space-y-4">
             <Loader2 className="w-12 h-12 mx-auto text-gray-400 animate-spin" />
             <div className="space-y-2">
-              <p className="text-lg font-medium text-gray-900">Processing your file...</p>
+              <p className="text-lg font-medium text-gray-900">{statusMessage || "Processing your file..."}</p>
               <Progress value={uploadProgress} className="w-full max-w-xs mx-auto" />
-              <p className="text-sm text-gray-500">{uploadProgress}% complete</p>
+              <p className="text-sm text-gray-500">{Math.round(uploadProgress)}% complete</p>
             </div>
           </div>
         ) : (

@@ -1,53 +1,113 @@
 import type { ProfileData } from "@/types/profile"
 
-/**
- * Main function to parse a file and extract profile data using OpenAI via API route
- */
-export async function parseFile(file: File): Promise<ProfileData> {
-  const fileType = file.type
-  const fileName = file.name.toLowerCase()
+export const MAX_FILE_BYTES = 4 * 1024 * 1024
 
-  // Convert file to base64
-  const base64Data = await fileToBase64(file)
+export type ParseProgress = {
+  progress: number
+  message: string
+}
 
-  // Call the API route to parse the file
-  const response = await fetch('/api/openai', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      base64Data,
-      mimeType: fileType,
-      fileType: file.name,
-    }),
-  })
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ error: 'Failed to parse file' }))
-    throw new Error(errorData.error || `Failed to parse file: ${response.statusText}`)
-  }
-
-  const result = await response.json()
-  return result.profile
+type StreamEvent = {
+  status?: string
+  progress?: number
+  message?: string
+  error?: string
+  profile?: ProfileData
 }
 
 /**
- * Convert a File to base64 string
+ * Upload a resume to the parse API and return structured profile data.
  */
-async function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        // Remove the data URL prefix (e.g., "data:application/pdf;base64,")
-        const base64 = reader.result.split(",")[1]
-        resolve(base64)
-      } else {
-        reject(new Error("Failed to read file as base64"))
+export async function parseFile(
+  file: File,
+  onProgress?: (update: ParseProgress) => void,
+): Promise<ProfileData> {
+  if (file.size > MAX_FILE_BYTES) {
+    throw new Error("That file is too large. Please upload a resume under 4 MB.")
+  }
+
+  const form = new FormData()
+  form.append("file", file)
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 120_000)
+
+  try {
+    const response = await fetch("/api/parse", {
+      method: "POST",
+      body: form,
+      signal: controller.signal,
+    })
+
+    const contentType = response.headers.get("content-type") || ""
+
+    if (contentType.includes("application/json")) {
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(payload.error || `Failed to parse file (${response.status})`)
+      }
+      if (!payload.profile) {
+        throw new Error("The server did not return a profile.")
+      }
+      onProgress?.({ progress: 100, message: "Done" })
+      return payload.profile as ProfileData
+    }
+
+    if (!response.body) {
+      throw new Error(response.ok ? "Empty response from parser" : `Failed to parse file (${response.status})`)
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ""
+    let profile: ProfileData | null = null
+    let lastError: string | null = null
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split("\n")
+      buffer = lines.pop() || ""
+
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed) continue
+        let event: StreamEvent
+        try {
+          event = JSON.parse(trimmed) as StreamEvent
+        } catch {
+          continue
+        }
+        if (event.message) {
+          onProgress?.({
+            progress: typeof event.progress === "number" ? event.progress : 0,
+            message: event.message,
+          })
+        }
+        if (event.status === "done" && event.profile) {
+          profile = event.profile
+        }
+        if (event.status === "error" && event.error) {
+          lastError = event.error
+        }
       }
     }
-    reader.onerror = () => reject(new Error("Failed to read file"))
-    reader.readAsDataURL(file)
-  })
+
+    if (lastError) throw new Error(lastError)
+    if (!response.ok) {
+      throw new Error(`Failed to parse file (${response.status})`)
+    }
+    if (!profile) {
+      throw new Error("Failed to parse file. Please try again.")
+    }
+    return profile
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error("Parsing took too long. Try a shorter PDF or a DOCX/TXT export.")
+    }
+    throw error
+  } finally {
+    clearTimeout(timeout)
+  }
 }
